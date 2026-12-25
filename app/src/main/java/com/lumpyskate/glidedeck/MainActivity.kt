@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -152,12 +153,14 @@ private fun GlideDeckApp(
     var currentTab by remember { mutableStateOf(AppTab.TRACKPAD) }
     var showPairing by remember { mutableStateOf(false) }
     var showQuickType by remember { mutableStateOf(false) }
+    var quickTypeFocusSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(trackpad.autoKeyboardOnFocus) {
         socketClient.hostFocusEvents.collect {
             if (trackpad.autoKeyboardOnFocus) {
                 currentTab = AppTab.TRACKPAD
                 showQuickType = true
+                quickTypeFocusSignal++
             }
         }
     }
@@ -266,7 +269,11 @@ private fun GlideDeckApp(
                         config = trackpad,
                         isConnected = isConnected,
                         showQuickType = showQuickType,
-                        onOpenQuickType = { showQuickType = true },
+                        quickTypeFocusSignal = quickTypeFocusSignal,
+                        onOpenQuickType = {
+                            showQuickType = true
+                            quickTypeFocusSignal++
+                        },
                         onDismissQuickType = { showQuickType = false },
                         onToggleAutoKeyboard = {
                             onChangeTrackpad(trackpad.copy(autoKeyboardOnFocus = !trackpad.autoKeyboardOnFocus))

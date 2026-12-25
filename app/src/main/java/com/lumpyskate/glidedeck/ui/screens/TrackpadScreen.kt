@@ -25,22 +25,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backspace
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardReturn
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OpenWith
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,24 +42,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumpyskate.glidedeck.model.ActiveModifiers
 import com.lumpyskate.glidedeck.model.TrackpadConfig
+import com.lumpyskate.glidedeck.ui.components.LiveKeyboardBar
 import com.lumpyskate.glidedeck.ui.theme.LocalDeckTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -79,6 +67,7 @@ fun TrackpadScreen(
     config: TrackpadConfig,
     isConnected: Boolean,
     showQuickType: Boolean,
+    quickTypeFocusSignal: Int,
     onOpenQuickType: () -> Unit,
     onDismissQuickType: () -> Unit,
     onToggleAutoKeyboard: () -> Unit,
@@ -93,28 +82,16 @@ fun TrackpadScreen(
     val tokens = LocalDeckTokens.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val quickTypeFocusRequester = remember { FocusRequester() }
 
-    var dragLocked by remember { mutableStateOf(false) }
+    var tapHoldDragging by remember { mutableStateOf(false) }
     var leftHolding by remember { mutableStateOf(false) }
-    var lastGesture by remember { mutableStateOf("Slide to move · Two fingers to scroll") }
+    var lastGesture by remember { mutableStateOf("Slide to move · Tap-then-hold to drag") }
     var rippleOrigin by remember { mutableStateOf<Offset?>(null) }
     var rippleColor by remember { mutableStateOf(tokens.accent) }
     val rippleProgress = remember { Animatable(1f) }
-    var lastTapTime by remember { mutableStateOf(0L) }
+    var lastTapUpAt by remember { mutableStateOf(0L) }
+    var pendingTapJob by remember { mutableStateOf<Job?>(null) }
     var lastMultiTouchUpAt by remember { mutableStateOf(0L) }
-    var quickText by remember { mutableStateOf("") }
-
-    LaunchedEffect(showQuickType) {
-        if (showQuickType) {
-            delay(60L)
-            runCatching { quickTypeFocusRequester.requestFocus() }
-            keyboardController?.show()
-        } else {
-            keyboardController?.hide()
-        }
-    }
 
     fun triggerRipple(pos: Offset, color: Color = tokens.accent) {
         rippleOrigin = pos
@@ -127,15 +104,6 @@ fun TrackpadScreen(
 
     fun haptic(type: Int = HapticFeedbackConstants.KEYBOARD_TAP) {
         if (tokens.hapticsEnabled) view.performHapticFeedback(type)
-    }
-
-    fun submitQuickText() {
-        if (quickText.isNotEmpty()) {
-            haptic(HapticFeedbackConstants.LONG_PRESS)
-            onSendText(quickText)
-            lastGesture = "Sent \"${quickText.take(16)}\""
-            quickText = ""
-        }
     }
 
     Column(
@@ -170,7 +138,7 @@ fun TrackpadScreen(
             }
         }
 
-        // Quick Type card (toggled via Keyboard button or auto-opened on Windows text field click)
+        // Live Keyboard drawer (opened via Keys button or auto-opened on Windows text field click)
         AnimatedVisibility(visible = showQuickType) {
             Column(
                 modifier = Modifier
@@ -186,61 +154,20 @@ fun TrackpadScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(tokens.surfaceElevated)
-                            .border(1.dp, tokens.keyBorder, RoundedCornerShape(12.dp))
-                            .clickable {
-                                quickTypeFocusRequester.requestFocus()
-                                keyboardController?.show()
-                            }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (quickText.isEmpty()) {
-                            Text("Type text for PC…", color = tokens.textMuted, fontSize = 13.sp)
-                        }
-                        BasicTextField(
-                            value = quickText,
-                            onValueChange = { quickText = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = tokens.text, fontSize = 14.sp),
-                            cursorBrush = SolidColor(tokens.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { submitQuickText() }),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusRequester(quickTypeFocusRequester),
-                            decorationBox = { inner ->
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    inner()
-                                }
-                            }
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(tokens.accent)
-                            .clickable { submitQuickText() }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Send,
-                            contentDescription = "Send text",
-                            tint = Color(0xFF050507),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    LiveKeyboardBar(
+                        hint = "Type live — every key goes to PC…",
+                        focusSignal = quickTypeFocusSignal,
+                        autoOpenOnMount = true,
+                        onLiveText = { chunk ->
+                            onSendText(chunk)
+                            lastGesture = "Typed: ${chunk.take(14)}"
+                        },
+                        onLiveKey = { k ->
+                            onKey(k, ActiveModifiers())
+                            lastGesture = "Key: $k"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
 
                     Box(
                         modifier = Modifier
@@ -317,8 +244,8 @@ fun TrackpadScreen(
                     .clip(RoundedCornerShape(24.dp))
                     .background(tokens.surface)
                     .border(
-                        width = if (dragLocked || leftHolding) 1.5.dp else 1.dp,
-                        color = if (dragLocked || leftHolding) tokens.accent else tokens.border,
+                        width = if (tapHoldDragging || leftHolding) 1.5.dp else 1.dp,
+                        color = if (tapHoldDragging || leftHolding) tokens.accent else tokens.border,
                         shape = RoundedCornerShape(24.dp)
                     )
                     .pointerInput(config) {
@@ -332,104 +259,147 @@ fun TrackpadScreen(
                             var wasMultiTouch = false
                             var totalMoved = 0f
                             var maxPointers = 1
+                            var dragCleanedUp = false
 
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pressed = event.changes.filter { it.pressed }
-                                if (pressed.isEmpty()) {
-                                    if (wasMultiTouch) {
-                                        lastMultiTouchUpAt = System.currentTimeMillis()
-                                    }
-                                    break
-                                }
-
-                                maxPointers = maxOf(maxPointers, pressed.size)
-                                if (pressed.size >= 2) {
-                                    wasMultiTouch = true
-                                    val mid = (pressed[0].position + pressed[1].position) / 2f
-                                    val zoom = event.calculateZoom()
-                                    if (abs(zoom - 1f) > 0.045f) {
-                                        onZoom((zoom - 1f) * 120f)
-                                        lastGesture = if (zoom > 1f) "Zoom in" else "Zoom out"
-                                    } else {
-                                        val lastMid = prevTwoMid
-                                        if (lastMid != null) {
-                                            val rawDx = mid.x - lastMid.x
-                                            val rawDy = mid.y - lastMid.y
-                                            val stepDist = hypot(rawDx, rawDy)
-                                            totalMoved += stepDist
-                                            if (stepDist > 0.4f) {
-                                                val dir = if (config.naturalScroll) -1f else 1f
-                                                val sx = rawDx * config.scrollSpeed * dir * 0.36f
-                                                val sy = rawDy * config.scrollSpeed * dir * 0.36f
-                                                onScroll(sx, sy)
-                                                lastGesture = "Scrolling"
-                                            }
-                                        }
-                                    }
-                                    prevTwoMid = mid
-                                    prevPos = pressed[0].position
-                                    activePointerId = pressed[0].id
-                                    pressed.forEach { it.consume() }
-                                } else {
-                                    val ch = pressed[0]
-                                    prevTwoMid = null
-                                    if (wasMultiTouch) {
-                                        // Prevent cursor teleport while one finger lingers after 2-finger gesture
-                                        prevPos = ch.position
-                                        activePointerId = ch.id
-                                        ch.consume()
-                                    } else {
-                                        val inCooldown = (System.currentTimeMillis() - lastMultiTouchUpAt) < 140L
-                                        if (ch.id != activePointerId || inCooldown) {
-                                            activePointerId = ch.id
-                                            prevPos = ch.position
-                                            ch.consume()
-                                        } else {
-                                            val curr = ch.position
-                                            val dx = curr.x - prevPos.x
-                                            val dy = curr.y - prevPos.y
-                                            prevPos = curr
-                                            val dist = hypot(dx, dy)
-                                            totalMoved += dist
-                                            if (dist > 0.3f) {
-                                                val accel = if (config.acceleration) (1f + dist * 0.03f).coerceAtMost(2.2f) else 1f
-                                                onMove(dx * config.sensitivity * accel * 0.45f, dy * config.sensitivity * accel * 0.45f)
-                                            }
-                                            ch.consume()
-                                        }
-                                    }
-                                }
+                            val isQuickReTap = config.tapToClick &&
+                                !leftHolding &&
+                                (startTime - lastTapUpAt) < 230L &&
+                                pendingTapJob?.isActive == true
+                            val isTapHoldDrag = isQuickReTap
+                            if (isTapHoldDrag) {
+                                pendingTapJob?.cancel()
+                                pendingTapJob = null
+                                tapHoldDragging = true
+                                haptic(HapticFeedbackConstants.LONG_PRESS)
+                                onClick("left", "down")
+                                lastGesture = "Dragging…"
                             }
 
-                            val elapsed = System.currentTimeMillis() - startTime
-                            if (config.tapToClick && totalMoved < 18f && elapsed < 260L) {
-                                if (maxPointers >= 2) {
-                                    haptic(HapticFeedbackConstants.LONG_PRESS)
-                                    triggerRipple(startPos, Color(0xFFF59E0B))
-                                    onClick("right", "click")
-                                    lastGesture = "Right click"
-                                } else {
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastTapTime < 280L) {
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) {
+                                        if (wasMultiTouch && !isTapHoldDrag) {
+                                            lastMultiTouchUpAt = System.currentTimeMillis()
+                                        }
+                                        break
+                                    }
+
+                                    maxPointers = maxOf(maxPointers, pressed.size)
+                                    if (pressed.size >= 2 && !isTapHoldDrag) {
+                                        wasMultiTouch = true
+                                        val mid = (pressed[0].position + pressed[1].position) / 2f
+                                        val zoom = event.calculateZoom()
+                                        if (abs(zoom - 1f) > 0.045f) {
+                                            onZoom((zoom - 1f) * 120f)
+                                            lastGesture = if (zoom > 1f) "Zoom in" else "Zoom out"
+                                        } else {
+                                            val lastMid = prevTwoMid
+                                            if (lastMid != null) {
+                                                val rawDx = mid.x - lastMid.x
+                                                val rawDy = mid.y - lastMid.y
+                                                val stepDist = hypot(rawDx, rawDy)
+                                                totalMoved += stepDist
+                                                if (stepDist > 0.4f) {
+                                                    val dir = if (config.naturalScroll) -1f else 1f
+                                                    val sx = rawDx * config.scrollSpeed * dir * 0.36f
+                                                    val sy = rawDy * config.scrollSpeed * dir * 0.36f
+                                                    onScroll(sx, sy)
+                                                    lastGesture = "Scrolling"
+                                                }
+                                            }
+                                        }
+                                        prevTwoMid = mid
+                                        prevPos = pressed[0].position
+                                        activePointerId = pressed[0].id
+                                        pressed.forEach { it.consume() }
+                                    } else {
+                                        val ch = pressed.firstOrNull { it.id == activePointerId } ?: pressed[0]
+                                        prevTwoMid = null
+                                        if (wasMultiTouch && !isTapHoldDrag) {
+                                            prevPos = ch.position
+                                            activePointerId = ch.id
+                                            pressed.forEach { it.consume() }
+                                        } else {
+                                            val inCooldown = !isTapHoldDrag && (System.currentTimeMillis() - lastMultiTouchUpAt) < 140L
+                                            if (ch.id != activePointerId || inCooldown) {
+                                                activePointerId = ch.id
+                                                prevPos = ch.position
+                                                pressed.forEach { it.consume() }
+                                            } else {
+                                                val curr = ch.position
+                                                val dx = curr.x - prevPos.x
+                                                val dy = curr.y - prevPos.y
+                                                prevPos = curr
+                                                val dist = hypot(dx, dy)
+                                                totalMoved += dist
+                                                if (dist > 0.3f) {
+                                                    val accel = if (config.acceleration) (1f + dist * 0.03f).coerceAtMost(2.2f) else 1f
+                                                    onMove(dx * config.sensitivity * accel * 0.45f, dy * config.sensitivity * accel * 0.45f)
+                                                }
+                                                pressed.forEach { it.consume() }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                val now = System.currentTimeMillis()
+                                val elapsed = now - startTime
+                                if (isTapHoldDrag) {
+                                    dragCleanedUp = true
+                                    tapHoldDragging = false
+                                    if (totalMoved < 16f && elapsed < 210L) {
+                                        onClick("left", "up")
                                         haptic(HapticFeedbackConstants.LONG_PRESS)
                                         triggerRipple(startPos)
-                                        onClick("left", "dblclick")
-                                        lastGesture = "Double click"
-                                        lastTapTime = 0L
-                                    } else {
-                                        haptic()
-                                        triggerRipple(startPos)
                                         onClick("left", "click")
-                                        lastGesture = "Left click"
-                                        lastTapTime = now
+                                        lastGesture = "Double click"
+                                        lastTapUpAt = 0L
+                                    } else {
+                                        onClick("left", "up")
+                                        lastGesture = "Dropped"
+                                        lastTapUpAt = 0L
                                     }
+                                } else if (config.tapToClick && !leftHolding && totalMoved < 18f && elapsed < 260L) {
+                                    if (maxPointers >= 2) {
+                                        pendingTapJob?.cancel()
+                                        pendingTapJob = null
+                                        haptic(HapticFeedbackConstants.LONG_PRESS)
+                                        triggerRipple(startPos, Color(0xFFF59E0B))
+                                        onClick("right", "click")
+                                        lastGesture = "Right click"
+                                        lastTapUpAt = 0L
+                                    } else {
+                                        val hadRecentFiredTap = (now - lastTapUpAt) < 320L && pendingTapJob?.isActive != true
+                                        if (hadRecentFiredTap) {
+                                            haptic(HapticFeedbackConstants.LONG_PRESS)
+                                            triggerRipple(startPos)
+                                            onClick("left", "click")
+                                            lastGesture = "Double click"
+                                            lastTapUpAt = 0L
+                                        } else {
+                                            lastTapUpAt = now
+                                            pendingTapJob?.cancel()
+                                            pendingTapJob = scope.launch {
+                                                delay(200L)
+                                                haptic()
+                                                triggerRipple(startPos)
+                                                onClick("left", "click")
+                                                lastGesture = "Left click"
+                                            }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                if (isTapHoldDrag && !dragCleanedUp) {
+                                    tapHoldDragging = false
+                                    onClick("left", "up")
                                 }
                             }
                         }
                     }
             ) {
-                // Etched OLED dot grid + ripple animation
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val step = 28.dp.toPx()
                     var y = step
@@ -464,7 +434,7 @@ fun TrackpadScreen(
                     }
                 }
 
-                // Top gesture readout + Keyboard & Drag Lock chips
+                // Top gesture readout + Keyboard chip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -484,76 +454,36 @@ fun TrackpadScreen(
                             .padding(end = 8.dp)
                     )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(tokens.keyRadiusDp.dp))
+                            .background(if (showQuickType) tokens.accent else tokens.surfaceElevated)
+                            .border(
+                                1.dp,
+                                if (showQuickType) tokens.accent else tokens.keyBorder,
+                                RoundedCornerShape(tokens.keyRadiusDp.dp)
+                            )
+                            .clickable {
+                                haptic()
+                                if (showQuickType) onDismissQuickType() else onOpenQuickType()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(tokens.keyRadiusDp.dp))
-                                .background(if (showQuickType) tokens.accent else tokens.surfaceElevated)
-                                .border(
-                                    1.dp,
-                                    if (showQuickType) tokens.accent else tokens.keyBorder,
-                                    RoundedCornerShape(tokens.keyRadiusDp.dp)
-                                )
-                                .clickable {
-                                    haptic()
-                                    if (showQuickType) onDismissQuickType() else onOpenQuickType()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Keyboard,
-                                contentDescription = "Keyboard",
-                                tint = if (showQuickType) Color(0xFF050507) else tokens.text,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Keys",
-                                color = if (showQuickType) Color(0xFF050507) else tokens.text,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(tokens.keyRadiusDp.dp))
-                                .background(if (dragLocked) tokens.accent else tokens.surfaceElevated)
-                                .border(
-                                    1.dp,
-                                    if (dragLocked) tokens.accent else tokens.keyBorder,
-                                    RoundedCornerShape(tokens.keyRadiusDp.dp)
-                                )
-                                .clickable {
-                                    dragLocked = !dragLocked
-                                    haptic(HapticFeedbackConstants.LONG_PRESS)
-                                    onClick("left", if (dragLocked) "down" else "up")
-                                    lastGesture = if (dragLocked) "Drag lock on · slide to drag" else "Drag released"
-                                }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (dragLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                contentDescription = "Drag lock",
-                                tint = if (dragLocked) Color(0xFF050507) else tokens.text,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (dragLocked) "Dragging" else "Drag lock",
-                                color = if (dragLocked) Color(0xFF050507) else tokens.text,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Keyboard,
+                            contentDescription = "Keyboard",
+                            tint = if (showQuickType) Color(0xFF050507) else tokens.text,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Keys",
+                            color = if (showQuickType) Color(0xFF050507) else tokens.text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
@@ -646,35 +576,30 @@ fun TrackpadScreen(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
-                            var engagedHold = false
-                            val holdJob: Job = scope.launch {
-                                delay(165L)
-                                engagedHold = true
-                                leftHolding = true
-                                haptic(HapticFeedbackConstants.LONG_PRESS)
-                                onClick("left", "down")
-                                lastGesture = "Holding Left · slide pad to drag"
-                            }
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                if (ev.changes.none { it.pressed }) break
-                                ev.changes.forEach { it.consume() }
-                            }
-                            holdJob.cancel()
-                            if (engagedHold || leftHolding) {
+                            pendingTapJob?.cancel()
+                            pendingTapJob = null
+                            val pressTime = System.currentTimeMillis()
+                            leftHolding = true
+                            haptic()
+                            onClick("left", "down")
+                            lastGesture = "Holding Left · slide pad to drag"
+                            var releasedCleanly = false
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    if (ev.changes.none { it.pressed }) break
+                                    ev.changes.forEach { it.consume() }
+                                }
+                                releasedCleanly = true
                                 leftHolding = false
-                                dragLocked = false
                                 onClick("left", "up")
-                                lastGesture = "Dropped"
-                            } else if (dragLocked) {
-                                dragLocked = false
-                                haptic()
-                                onClick("left", "up")
-                                lastGesture = "Drag released"
-                            } else {
-                                haptic()
-                                onClick("left", "click")
-                                lastGesture = "Left click"
+                                val heldMs = System.currentTimeMillis() - pressTime
+                                lastGesture = if (heldMs > 120L) "Dropped" else "Left click"
+                            } finally {
+                                if (!releasedCleanly && leftHolding) {
+                                    leftHolding = false
+                                    onClick("left", "up")
+                                }
                             }
                         }
                     },

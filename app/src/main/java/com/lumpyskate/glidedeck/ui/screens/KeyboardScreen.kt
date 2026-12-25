@@ -22,9 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backspace
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -32,7 +29,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardReturn
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,16 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +53,7 @@ import com.lumpyskate.glidedeck.model.DeckLayout
 import com.lumpyskate.glidedeck.model.LatchState
 import com.lumpyskate.glidedeck.model.MacroItem
 import com.lumpyskate.glidedeck.model.ModifierKey
+import com.lumpyskate.glidedeck.ui.components.LiveKeyboardBar
 import com.lumpyskate.glidedeck.ui.theme.LocalDeckTokens
 
 private val ROW_NUM = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
@@ -85,8 +76,6 @@ fun KeyboardScreen(
 ) {
     val tokens = LocalDeckTokens.current
     val view = LocalView.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val textFocusRequester = remember { FocusRequester() }
 
     val modStates = remember {
         mutableStateMapOf(
@@ -98,20 +87,10 @@ fun KeyboardScreen(
     }
     val lastModTap = remember { mutableStateMapOf<ModifierKey, Long>() }
     var symbolLayer by remember { mutableStateOf(false) }
-    var composeText by remember { mutableStateOf("") }
     var lastSent by remember { mutableStateOf("") }
 
     fun haptic(type: Int = HapticFeedbackConstants.KEYBOARD_TAP) {
         if (tokens.hapticsEnabled) view.performHapticFeedback(type)
-    }
-
-    fun submitComposeText() {
-        if (composeText.isNotBlank()) {
-            haptic(HapticFeedbackConstants.LONG_PRESS)
-            onSendText(composeText)
-            lastSent = "Sent \"${composeText.take(18)}\""
-            composeText = ""
-        }
     }
 
     fun currentModifiers() = ActiveModifiers(
@@ -156,62 +135,21 @@ fun KeyboardScreen(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Compose input bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.surface)
-                    .border(1.dp, tokens.border, RoundedCornerShape(12.dp))
-                    .clickable {
-                        textFocusRequester.requestFocus()
-                        keyboardController?.show()
-                    }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (composeText.isEmpty()) {
-                    Text("Type or paste text to send…", color = tokens.textMuted, fontSize = 13.sp)
-                }
-                BasicTextField(
-                    value = composeText,
-                    onValueChange = { composeText = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = tokens.text, fontSize = 14.sp),
-                    cursorBrush = SolidColor(tokens.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submitComposeText() }),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .focusRequester(textFocusRequester),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            innerTextField()
-                        }
-                    }
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.accent)
-                    .clickable { submitComposeText() }
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Send, contentDescription = "Send text", tint = Color(0xFF050507), modifier = Modifier.size(18.dp))
-            }
-        }
+        // Live soft keyboard input bar (every keystroke streams immediately to PC)
+        LiveKeyboardBar(
+            hint = "Live keyboard — tap to type directly to PC…",
+            focusSignal = 0,
+            autoOpenOnMount = false,
+            onLiveText = { chunk ->
+                onSendText(chunk)
+                lastSent = "Live: ${chunk.take(18)}"
+            },
+            onLiveKey = { k ->
+                onKey(k, ActiveModifiers())
+                lastSent = k
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         // Row toggles + status readout
         Row(

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backspace
@@ -230,25 +229,19 @@ fun TrackpadScreen(
             }
         }
 
-        // Main Trackpad + Edge Scroll Strip
-        Row(
+        // Full-width Trackpad Surface
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(tokens.surface)
-                    .border(
-                        width = if (tapHoldDragging || leftHolding) 1.5.dp else 1.dp,
-                        color = if (tapHoldDragging || leftHolding) tokens.accent else tokens.border,
-                        shape = RoundedCornerShape(24.dp)
-                    )
-                    .pointerInput(config) {
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(tokens.surface)
+                .border(
+                    width = if (tapHoldDragging || leftHolding) 1.5.dp else 1.dp,
+                    color = if (tapHoldDragging || leftHolding) tokens.accent else tokens.border,
+                    shape = RoundedCornerShape(24.dp)
+                )
+                .pointerInput(config) {
                         awaitEachGesture {
                             val firstDown = awaitFirstDown(requireUnconsumed = false)
                             val startPos = firstDown.position
@@ -515,45 +508,6 @@ fun TrackpadScreen(
                     )
                 }
             }
-
-            // Right-edge thumb scroll strip
-            Column(
-                modifier = Modifier
-                    .width(42.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(tokens.surface)
-                    .border(1.dp, tokens.border, RoundedCornerShape(18.dp))
-                    .pointerInput(config) {
-                        awaitEachGesture {
-                            var lastY = awaitFirstDown().position.y
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val ch = event.changes.firstOrNull { it.pressed } ?: break
-                                val dy = ch.position.y - lastY
-                                lastY = ch.position.y
-                                val dir = if (config.naturalScroll) -1f else 1f
-                                if (abs(dy) > 0.3f) {
-                                    onScroll(0f, dy * config.scrollSpeed * dir * 0.65f)
-                                    lastGesture = "Edge scroll"
-                                }
-                                ch.consume()
-                            }
-                        }
-                    }
-                    .padding(vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Box(modifier = Modifier.size(6.dp).background(tokens.textMuted.copy(alpha = 0.45f), CircleShape))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(7) {
-                        Box(modifier = Modifier.width(16.dp).height(2.dp).background(tokens.textMuted.copy(alpha = 0.3f), RoundedCornerShape(2.dp)))
-                    }
-                }
-                Box(modifier = Modifier.size(6.dp).background(tokens.textMuted.copy(alpha = 0.45f), CircleShape))
-            }
-        }
 
         // Tactile Mouse Buttons Row (Left supports Hold-and-Drag)
         Row(

@@ -13,7 +13,7 @@ enum class AppTab(val label: String) {
     TRACKPAD("Trackpad"),
     KEYBOARD("Keyboard"),
     MACROS("Macros"),
-    THEME("Theme")
+    SETTINGS("Settings")
 }
 
 enum class ModifierKey(val label: String) {

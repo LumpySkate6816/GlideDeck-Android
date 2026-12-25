@@ -28,7 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
@@ -64,7 +64,7 @@ import com.lumpyskate.glidedeck.network.RemoteSocketClient
 import com.lumpyskate.glidedeck.ui.components.PairingDialog
 import com.lumpyskate.glidedeck.ui.screens.KeyboardScreen
 import com.lumpyskate.glidedeck.ui.screens.MacrosScreen
-import com.lumpyskate.glidedeck.ui.screens.ThemeScreen
+import com.lumpyskate.glidedeck.ui.screens.SettingsScreen
 import com.lumpyskate.glidedeck.ui.screens.TrackpadScreen
 import com.lumpyskate.glidedeck.ui.theme.GlideDeckTheme
 import com.lumpyskate.glidedeck.ui.theme.LocalDeckTokens
@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        socketClient.attachContext(applicationContext)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
@@ -233,7 +234,7 @@ private fun GlideDeckApp(
                         AppTab.TRACKPAD -> Icons.Rounded.TouchApp
                         AppTab.KEYBOARD -> Icons.Rounded.Keyboard
                         AppTab.MACROS -> Icons.Rounded.Apps
-                        AppTab.THEME -> Icons.Rounded.Palette
+                        AppTab.SETTINGS -> Icons.Rounded.Settings
                     }
                     NavigationBarItem(
                         selected = currentTab == tab,
@@ -338,7 +339,7 @@ private fun GlideDeckApp(
                         }
                     )
 
-                    AppTab.THEME -> ThemeScreen(
+                    AppTab.SETTINGS -> SettingsScreen(
                         theme = theme,
                         trackpad = trackpad,
                         onChangeTheme = onChangeTheme,

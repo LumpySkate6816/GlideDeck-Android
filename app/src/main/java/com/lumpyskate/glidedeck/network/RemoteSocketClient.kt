@@ -1,5 +1,8 @@
 package com.lumpyskate.glidedeck.network
 
+import android.content.Context
+import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import com.lumpyskate.glidedeck.model.ActiveModifiers
 import com.lumpyskate.glidedeck.model.MacroItem
@@ -22,13 +25,14 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
-import android.net.Uri
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 enum class ConnectionStatus { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -51,12 +55,13 @@ class RemoteSocketClient {
     private var udpSocket: DatagramSocket? = null
     private var udpAddress: InetAddress? = null
     @Volatile private var udpPort: Int = 0
-    private val udpBuf = ByteArray(9)
     private val udpLock = Any()
+    private var wifiLock: WifiManager.WifiLock? = null
     private var pingJob: Job? = null
     private var reconnectJob: Job? = null
     private var flushJob: Job? = null
-    private val motionLock = Any()
+    private val motionLock = ReentrantLock()
+    private val motionReady = motionLock.newCondition()
     private var pendingMoveX = 0f
     private var pendingMoveY = 0f
     private var pendingScrollX = 0f
@@ -65,11 +70,99 @@ class RemoteSocketClient {
     private var activeCode: String = ""
     private var manualClose = false
 
+    private val udpSenderThread = Thread {
+        val buf = ByteArray(9)
+        val bb = ByteBuffer.wrap(buf)
+        while (true) {
+            var mx: Float
+            var my: Float
+            var sx: Float
+            var sy: Float
+            motionLock.withLock {
+                while (udpPort <= 0 || (pendingMoveX == 0f && pendingMoveY == 0f && pendingScrollX == 0f && pendingScrollY == 0f)) {
+                    motionReady.await()
+                }
+                mx = pendingMoveX
+                my = pendingMoveY
+                sx = pendingScrollX
+                sy = pendingScrollY
+                pendingMoveX = 0f
+                pendingMoveY = 0f
+                pendingScrollX = 0f
+                pendingScrollY = 0f
+            }
+
+            val sock: DatagramSocket?
+            val addr: InetAddress?
+            val port: Int
+            synchronized(udpLock) {
+                sock = udpSocket
+                addr = udpAddress
+                port = udpPort
+            }
+            if (sock == null || addr == null || port <= 0) continue
+
+            try {
+                if (mx != 0f || my != 0f) {
+                    bb.clear()
+                    bb.put('M'.code.toByte())
+                    bb.putFloat(mx)
+                    bb.putFloat(my)
+                    sock.send(DatagramPacket(buf, 9, addr, port))
+                }
+                if (sx != 0f || sy != 0f) {
+                    bb.clear()
+                    bb.put('S'.code.toByte())
+                    bb.putFloat(sx)
+                    bb.putFloat(sy)
+                    sock.send(DatagramPacket(buf, 9, addr, port))
+                }
+            } catch (_: Exception) {
+                // Non-fatal; fallback stays on WebSocket
+            }
+        }
+    }.apply {
+        name = "GlideDeck-UdpMotion"
+        isDaemon = true
+        priority = Thread.MAX_PRIORITY
+        start()
+    }
+
     private val _state = MutableStateFlow(SocketUiState())
     val state: StateFlow<SocketUiState> = _state.asStateFlow()
 
     private val _hostFocusEvents = MutableSharedFlow<Long>(extraBufferCapacity = 4)
     val hostFocusEvents: SharedFlow<Long> = _hostFocusEvents.asSharedFlow()
+
+    @Suppress("DEPRECATION")
+    fun attachContext(context: Context) {
+        if (wifiLock != null) return
+        try {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm.createWifiLock(mode, "GlideDeck:LowLatency").apply {
+                setReferenceCounted(false)
+            }
+        } catch (_: Exception) {
+            wifiLock = null
+        }
+    }
+
+    private fun acquireWifiLock() {
+        try {
+            wifiLock?.let { if (!it.isHeld) it.acquire() }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            wifiLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {}
+    }
 
     fun connect(wsUrl: String, roomCode: String) {
         val trimmedUrl = wsUrl.trim()
@@ -95,6 +188,7 @@ class RemoteSocketClient {
         val request = Request.Builder().url(trimmedUrl).build()
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                acquireWifiLock()
                 val joinMsg = JSONObject().apply {
                     put("type", "room:join")
                     put("code", cleanCode)
@@ -147,6 +241,7 @@ class RemoteSocketClient {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 pingJob?.cancel()
                 closeUdpFastPath()
+                releaseWifiLock()
                 _state.value = _state.value.copy(
                     status = ConnectionStatus.DISCONNECTED,
                     latencyMs = null,
@@ -158,6 +253,7 @@ class RemoteSocketClient {
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 pingJob?.cancel()
                 closeUdpFastPath()
+                releaseWifiLock()
                 _state.value = _state.value.copy(
                     status = ConnectionStatus.DISCONNECTED,
                     latencyMs = null
@@ -199,6 +295,7 @@ class RemoteSocketClient {
         flushJob?.cancel()
         flushPendingMotion()
         closeUdpFastPath()
+        releaseWifiLock()
         webSocket?.send(JSONObject().put("type", "room:leave").toString())
         webSocket?.close(1000, "User disconnected")
         webSocket = null
@@ -217,6 +314,7 @@ class RemoteSocketClient {
                     udpAddress = addr
                     udpPort = port
                 }
+                motionLock.withLock { motionReady.signalAll() }
             } catch (_: Exception) {
                 closeUdpFastPath()
             }
@@ -232,33 +330,6 @@ class RemoteSocketClient {
         }
     }
 
-    private fun sendUdpMotion(kind: Byte, dx: Float, dy: Float): Boolean {
-        val sock: DatagramSocket
-        val addr: InetAddress
-        val port: Int
-        synchronized(udpLock) {
-            sock = udpSocket ?: return false
-            addr = udpAddress ?: return false
-            port = udpPort
-            if (port <= 0) return false
-        }
-        scope.launch {
-            try {
-                val packetBytes = synchronized(udpLock) {
-                    val bb = ByteBuffer.wrap(udpBuf)
-                    bb.put(kind)
-                    bb.putFloat(dx)
-                    bb.putFloat(dy)
-                    udpBuf.copyOf()
-                }
-                sock.send(DatagramPacket(packetBytes, packetBytes.size, addr, port))
-            } catch (_: Exception) {
-                // Non-fatal; fallback stays on WebSocket
-            }
-        }
-        return true
-    }
-
     private fun send(json: JSONObject) {
         webSocket?.send(json.toString())
     }
@@ -272,11 +343,15 @@ class RemoteSocketClient {
     }
 
     private fun flushPendingMotion() {
+        if (udpPort > 0) {
+            motionLock.withLock { motionReady.signal() }
+            return
+        }
         val mx: Float
         val my: Float
         val sx: Float
         val sy: Float
-        synchronized(motionLock) {
+        motionLock.withLock {
             mx = pendingMoveX
             my = pendingMoveY
             sx = pendingScrollX
@@ -297,12 +372,13 @@ class RemoteSocketClient {
 
     fun sendMove(dx: Float, dy: Float) {
         if (dx == 0f && dy == 0f) return
-        if (udpPort > 0 && sendUdpMotion('M'.code.toByte(), dx, dy)) return
-        synchronized(motionLock) {
+        val useUdp = udpPort > 0
+        motionLock.withLock {
             pendingMoveX += dx
             pendingMoveY += dy
+            if (useUdp) motionReady.signal()
         }
-        scheduleMotionFlush()
+        if (!useUdp) scheduleMotionFlush()
     }
 
     fun sendClick(button: String = "left", action: String = "click") {
@@ -316,12 +392,13 @@ class RemoteSocketClient {
 
     fun sendScroll(dx: Float, dy: Float) {
         if (dx == 0f && dy == 0f) return
-        if (udpPort > 0 && sendUdpMotion('S'.code.toByte(), dx, dy)) return
-        synchronized(motionLock) {
+        val useUdp = udpPort > 0
+        motionLock.withLock {
             pendingScrollX += dx
             pendingScrollY += dy
+            if (useUdp) motionReady.signal()
         }
-        scheduleMotionFlush()
+        if (!useUdp) scheduleMotionFlush()
     }
 
     fun sendZoom(delta: Float) {

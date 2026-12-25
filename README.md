@@ -3,7 +3,7 @@
 A fast, low-latency, AMOLED **wireless trackpad, live keyboard, and macro deck** client for Android built with Kotlin, Jetpack Compose, Material 3, OkHttp WebSockets, and a binary UDP motion fast-path.
 
 > **Current Version:** `v1.0.0`
-> **Package:** `com.lumpyskate.glidedeck`
+> **Package:** `com.lumpyskate.glidedeck` [GlideDeck-Windows](https://github.com/LumpySkate6816/GlideDeck-Windows)
 
 ---
 
@@ -91,7 +91,7 @@ Required permissions declared above `<application>`:
 
 ## Usage Quick Start
 
-1. **Start the PC Host:** Launch the native **GlideDeck Windows Host** on your PC and note the `ws://<PC-IP>:8765` address.
+1. **Start the PC Host:** Launch the native **[GlideDeck Windows Host](https://github.com/LumpySkate6816/GlideDeck-Windows)** on your PC and note the `ws://<PC-IP>:8765` address.
 2. **Pair on Wi-Fi:** Tap **Pair** in the top bar, enter your PC's `ws://` URL, and tap **Connect** (no room code required on local Wi-Fi).
 3. **Navigate & Drag:** Slide to move, tap to click, two-finger scroll or pinch to zoom, and **tap-then-quickly-hold** (or hold **Left Click**) to drag windows smoothly.
 4. **Type Live:** Tap **Keys** on the trackpad (or click any Windows text input with **Auto: On**) to open your phone keyboard and stream every keystroke live.
@@ -100,8 +100,9 @@ Required permissions declared above `<application>`:
 
 ## License
 
-GlideDeck Android is open-source software licensed under the **MIT License**.
+GlideDeck Android is open-source software licensed under the **MIT License**. See [`LICENSE`](./LICENSE) for details.
 
-## Repository
+## Repositories
 
-https://github.com/LumpySkate6816/GlideDeck-Android
+- **Android Client:** https://github.com/LumpySkate6816/GlideDeck-Android
+- **Windows Host:** https://github.com/LumpySkate6816/GlideDeck-Windows

@@ -46,7 +46,10 @@ class PreferencesStore(context: Context) {
         acceleration = prefs.getBoolean("tp_accel", true),
         naturalScroll = prefs.getBoolean("tp_natural", true),
         tapToClick = prefs.getBoolean("tp_tap", true),
-        autoKeyboardOnFocus = prefs.getBoolean("tp_auto_kbd", true)
+        tapHoldDrag = prefs.getBoolean("tp_tap_drag", true),
+        autoKeyboardOnFocus = prefs.getBoolean("tp_auto_kbd", true),
+        keepScreenOn = prefs.getBoolean("tp_keep_awake", true),
+        autoConnect = prefs.getBoolean("tp_auto_connect", true)
     )
 
     fun saveTrackpad(config: TrackpadConfig) {
@@ -56,7 +59,10 @@ class PreferencesStore(context: Context) {
             .putBoolean("tp_accel", config.acceleration)
             .putBoolean("tp_natural", config.naturalScroll)
             .putBoolean("tp_tap", config.tapToClick)
+            .putBoolean("tp_tap_drag", config.tapHoldDrag)
             .putBoolean("tp_auto_kbd", config.autoKeyboardOnFocus)
+            .putBoolean("tp_keep_awake", config.keepScreenOn)
+            .putBoolean("tp_auto_connect", config.autoConnect)
             .apply()
     }
 

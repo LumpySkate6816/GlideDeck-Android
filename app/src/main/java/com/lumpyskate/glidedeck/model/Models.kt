@@ -82,7 +82,10 @@ data class TrackpadConfig(
     val acceleration: Boolean = true,
     val naturalScroll: Boolean = true,
     val tapToClick: Boolean = true,
-    val autoKeyboardOnFocus: Boolean = true
+    val tapHoldDrag: Boolean = true,
+    val autoKeyboardOnFocus: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val autoConnect: Boolean = true
 )
 
 data class ThemePreset(

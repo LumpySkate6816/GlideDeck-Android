@@ -1,5 +1,6 @@
 package com.lumpyskate.glidedeck.ui.screens
 
+import android.content.res.Configuration
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,11 +39,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -69,12 +72,13 @@ fun MacrosScreen(
 ) {
     val tokens = LocalDeckTokens.current
     val view = LocalView.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    var editMode by remember { mutableStateOf(false) }
+    var editMode by rememberSaveable { mutableStateOf(false) }
     var editingMacro by remember { mutableStateOf<MacroItem?>(null) }
     var isNewMacro by remember { mutableStateOf(false) }
-    var showNewLayoutDialog by remember { mutableStateOf(false) }
-    var newLayoutName by remember { mutableStateOf("") }
+    var showNewLayoutDialog by rememberSaveable { mutableStateOf(false) }
+    var newLayoutName by rememberSaveable { mutableStateOf("") }
 
     fun haptic() {
         if (tokens.hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -172,7 +176,7 @@ fun MacrosScreen(
 
         // Macro Grid
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(if (isLandscape) 3 else 2),
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -182,7 +186,7 @@ fun MacrosScreen(
                 val accent = if (macro.accentHex.isNotEmpty()) parseHexColor(macro.accentHex, tokens.accent) else tokens.accent
                 Column(
                     modifier = Modifier
-                        .height(100.dp)
+                        .height(if (isLandscape) 86.dp else 100.dp)
                         .clip(RoundedCornerShape(tokens.keyRadiusDp.dp))
                         .background(tokens.surfaceElevated)
                         .border(

@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -17,7 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,15 +42,18 @@ fun PairingDialog(
     onDisconnect: () -> Unit
 ) {
     val tokens = LocalDeckTokens.current
-    var wsUrl by remember { mutableStateOf(initialUrl) }
-    var code by remember { mutableStateOf(initialCode) }
+    var wsUrl by rememberSaveable { mutableStateOf(initialUrl) }
+    var code by rememberSaveable { mutableStateOf(initialCode) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = tokens.surface,
         title = { Text("Pair Computer", color = tokens.text, fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 if (socketState.status == ConnectionStatus.CONNECTED) {
                     Column(
                         modifier = Modifier

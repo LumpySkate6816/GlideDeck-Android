@@ -3,7 +3,7 @@
 A fast, low-latency, AMOLED **wireless trackpad, live keyboard, and macro deck** client for Android built with Kotlin, Jetpack Compose, Material 3, OkHttp WebSockets, and a binary UDP motion fast-path.
 
 > **Current Version:** `v1.1.0`
-> **Package:** `com.lumpyskate.glidedeck`
+> **Package:** `com.lumpyskate.glidedeck`  [GlideDeck-Windows](https://github.com/LumpySkate6816/GlideDeck-Windows)
 
 ---
 
